@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Preventing Fog Collisions — Smart Highway Dashboard</title>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+  :root{
+    --bg:#0f1724;            /* deep night blue */
+    --card:#0b1230;
+    --muted:#98a0b3;
+    --accent:#7dd3fc;        /* cyan accent */
+    --good:#16a34a;
+    --warn:#f59e0b;
+    --danger:#ef4444;
+    --glass: rgba(255,255,255,0.03);
+    --glass-2: rgba(255,255,255,0.02);
+    --radius:14px;
+    font-family: Inter, "Segoe UI", Roboto, system-ui, -apple-system, "Helvetica Neue", Arial;
+    color-scheme: dark;
+  }
+
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg) 0%, #061226 100%); color:#e6eef8;}
+  .container{max-width:1200px;margin:28px auto;padding:20px;}
+
+  /* Hero */
+  .hero{
+    display:flex;gap:20px;align-items:center;padding:22px;border-radius:var(--radius);
+    background: linear-gradient(90deg, rgba(13,24,36,0.6), rgba(6,10,18,0.3));box-shadow: 0 6px 30px rgba(2,6,23,0.6);
+    border: 1px solid rgba(255,255,255,0.03);
+  }
+  .hero-left{flex:1}
+  .hero h1{margin:0;font-size:26px;letter-spacing:-0.4px}
+  .hero p{color:var(--muted);margin:10px 0 0 0}
+  .hero-cta{margin-top:14px}
+  .btn{background:var(--accent);color:#022; padding:9px 14px;border-radius:10px;border:0;cursor:pointer;font-weight:600}
+  .controls{display:flex;gap:10px;align-items:center}
+  .small-toggle{background:var(--glass);padding:6px 8px;border-radius:8px;font-size:13px;color:var(--muted);border:1px solid rgba(255,255,255,0.02)}
+
+  /* features */
+  .features{display:flex;gap:12px;margin-top:18px}
+  .feature-card{flex:1;background:var(--card);padding:14px;border-radius:12px;border:1px solid rgba(255,255,255,0.02)}
+  .feature-card h4{margin:0 0 8px 0}
+  .impact{color:var(--muted);font-size:13px}
+
+  /* pipeline */
+  .pipeline{display:flex;gap:10px;align-items:center;margin-top:18px;color:var(--muted);font-size:14px}
+  .chip{padding:8px 12px;border-radius:999px;background:var(--glass-2);border:1px solid rgba(255,255,255,0.02)}
+
+  /* dashboard grid */
+  .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;margin-top:18px}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:14px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+  .card h3{margin:0 0 10px 0;font-size:16px}
+  .critical-row{grid-column:1 / -1;display:grid;grid-template-columns: 1fr 320px 220px;gap:12px}
+  .middle-row{grid-column:1 / -1;display:grid;grid-template-columns: 1fr 1fr;gap:12px}
+  .bottom-row{grid-column:1 / -1;display:grid;grid-template-columns: 1fr 400px;gap:12px}
+
+  /* gauge */
+  .gauge-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;height:220px}
+  canvas#gauge{width:100%;height:180px;max-width:420px}
+
+  .status-flags{display:flex;flex-direction:column;gap:8px}
+  .flag{display:flex;align-items:center;justify-content:space-between;padding:10px;border-radius:10px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.02)}
+  .flag .label{display:flex;gap:10px;align-items:center}
+  .led{width:12px;height:12px;border-radius:50%;background:var(--glass);box-shadow:0 0 8px rgba(0,0,0,0.4)}
+  .led.on{box-shadow:0 0 12px rgba(255,255,255,0.06);}
+  .led.good{background:var(--good)}
+  .led.warn{background:var(--warn)}
+  .led.danger{background:var(--danger)}
+
+  /* obstacle card */
+  .obstacle-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border-radius:12px;height:220px}
+  .obstacle-card .big{font-size:42px;font-weight:700}
+  .obstacle-card .hint{color:var(--muted);font-size:13px}
+
+  /* charts */
+  .chart-wrap{padding:8px;height:260px}
+  canvas{max-width:100%;}
+
+  /* console and logs */
+  .console{background:#020814;padding:12px;border-radius:10px;min-height:120px;overflow:auto;border:1px solid rgba(255,255,255,0.02);font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace;font-size:13px;color:#cfe8ff}
+  .logs table{width:100%;border-collapse:collapse;font-size:13px}
+  .logs th, .logs td{padding:8px;border-bottom:1px dashed rgba(255,255,255,0.02);text-align:left;color:var(--muted)}
+
+  /* small helpers */
+  .pill{padding:6px 10px;border-radius:999px;font-weight:700;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.02)}
+  .action{font-size:13px;color:#011; background:var(--warn); padding:6px 8px;border-radius:8px}
+
+  /* responsive */
+  @media (max-width:1000px){
+    .critical-row{grid-template-columns:1fr}
+    .middle-row{grid-template-columns:1fr}
+    .bottom-row{grid-template-columns:1fr}
+    .hero{flex-direction:column;align-items:flex-start}
+  }
+</style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- HERO -->
+    <div class="hero">
+      <div class="hero-left">
+        <h1>Preventing Fog Collisions with IoT Smart Highway Nodes</h1>
+        <p>Real-time detection. Predictive warnings. Safer highways.</p>
+
+        <div class="hero-cta">
+          <div style="display:flex;gap:10px;align-items:center">
+            <button class="btn" id="btnConnect">Connect (WebSocket)</button>
+            <div class="controls">
+              <div class="small-toggle" id="wsStatus">WS: disconnected</div>
+              <label class="small-toggle" style="cursor:pointer">
+                <input id="simulateToggle" type="checkbox" style="margin-right:8px"> Simulate Data
+              </label>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="width:380px">
+        <div style="background:linear-gradient(180deg, rgba(125,211,252,0.06), transparent); padding:12px;border-radius:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <div style="font-size:13px;color:var(--muted)">Current system state</div>
+              <div style="font-weight:700;font-size:18px;margin-top:6px" id="systemState">Unknown</div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:13px;color:var(--muted)">Last update</div>
+              <div id="lastUpdate" style="font-weight:700">—</div>
+            </div>
+          </div>
+          <div style="margin-top:12px;display:flex;gap:8px">
+            <div class="pill" id="safetyPill">Safety: —</div>
+            <div class="pill" id="zonePill">Zone: —</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="feature-card">
+          <h4 style="margin-bottom:6px">Quick actions</h4>
+          <div class="impact">When fog <strong>visibility &lt; 200 m</strong> — consider: reduce speed limits, enable road LEDs, send mobile push alerts.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FEATURES -->
+    <div class="features" style="margin-top:14px">
+      <div class="feature-card">
+        <h4>🌫️ Fog detection & prediction</h4>
+        <div class="impact">Predict fog before drivers notice it. Gauge shows live visibility and action thresholds.</div>
+      </div>
+      <div class="feature-card">
+        <h4>🚧 Obstacle monitoring</h4>
+        <div class="impact">Ultrasonic detection flags stalled vehicles and debris within 4 m.</div>
+      </div>
+      <div class="feature-card">
+        <h4>🚗 Traffic density analysis</h4>
+        <div class="impact">Real-time vehicle counts let authorities prioritize congested areas.</div>
+      </div>
+      <div class="feature-card">
+        <h4>📡 Real-time alerts</h4>
+        <div class="impact">Local LED/Buzzer + dashboard + push notifications coordinate faster responses.</div>
+      </div>
+    </div>
+
+    <!-- Pipeline -->
+    <div class="pipeline">
+      <div class="chip">Sensors</div>
+      <div style="width:22px;text-align:center">→</div>
+      <div class="chip">ESP32</div>
+      <div style="width:22px;text-align:center">→</div>
+      <div class="chip">Backend (API / WebSocket)</div>
+      <div style="width:22px;text-align:center">→</div>
+      <div class="chip">Dashboard</div>
+      <div style="width:22px;text-align:center">→</div>
+      <div class="chip">Traffic Authority</div>
+    </div>
+
+    <!-- Dashboard Grid -->
+    <div class="grid">
+
+      <!-- Critical row -->
+      <div class="critical-row card">
+        <!-- Fog Gauge -->
+        <div class="card" style="display:flex;flex-direction:column;gap:6px">
+          <h3>Visibility (m) — Fog gauge</h3>
+          <div class="gauge-wrap">
+            <canvas id="gauge" width="420" height="180"></canvas>
+            <div style="display:flex;gap:12px;margin-top:6px;align-items:center">
+              <div style="font-weight:800;font-size:18px" id="visValue">— m</div>
+              <div style="color:var(--muted)" id="fogDensity">Density: —</div>
+              <div style="margin-left:auto;color:var(--muted)" id="gaugeHint">Action: —</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Obstacle -->
+        <div class="card obstacle-card" id="obstacleCard">
+          <div style="display:flex;justify-content:space-between;width:100%;align-items:center">
+            <div>
+              <div style="font-size:13px;color:var(--muted)">Obstacle status</div>
+              <div class="big" id="obstacleMain">No obstacle</div>
+              <div class="hint" id="obstacleHint">No object detected within 4 m</div>
+            </div>
+            <div style="font-size:40px" id="obstacleIcon">✅</div>
+          </div>
+
+          <div style="margin-top:auto;width:100%;display:flex;gap:8px;align-items:center">
+            <div style="flex:1">
+              <div class="impact">If obstacle detected: flash LEDs, deploy warning signs, dispatch team if vehicle stalled.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- System status -->
+        <div class="card">
+          <h3>System indicators</h3>
+          <div class="status-flags">
+            <div class="flag">
+              <div class="label"><div class="led" id="ledVisual"></div><div>Road LEDs</div></div>
+              <div id="ledState">—</div>
+            </div>
+
+            <div class="flag">
+              <div class="label"><div class="led" id="ledBuzzer"></div><div>Buzzer</div></div>
+              <div id="buzzerState">—</div>
+            </div>
+
+            <div class="flag">
+              <div class="label"><div class="led" id="pirLed"></div><div>PIR motion</div></div>
+              <div id="pirState">—</div>
+            </div>
+
+            <div class="flag">
+              <div class="label"><div class="led" id="irLed"></div><div>IR traffic sensor</div></div>
+              <div id="irState">—</div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- Middle row -->
+      <div class="middle-row">
+        <div class="card">
+          <h3>Temperature & Humidity (trend)</h3>
+          <div class="chart-wrap">
+            <canvas id="tempHumChart"></canvas>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-top:8px;color:var(--muted)">
+            <div id="tempNow">Temp: — °C</div>
+            <div id="humNow">Humidity: — %</div>
+            <div id="trendHint">Trend: —</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Traffic flow (vehicles / min)</h3>
+          <div class="chart-wrap">
+            <canvas id="trafficChart"></canvas>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-top:8px;color:var(--muted)">
+            <div id="trafficNow">Current: —</div>
+            <div id="trafficDensity">Density: —</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom row -->
+      <div class="bottom-row">
+        <div class="card">
+          <h3>Console / 7-seg & LCD mirror</h3>
+          <div class="console" id="consoleBox" aria-live="polite">No data yet. Toggle "Simulate Data" for demo.</div>
+        </div>
+
+        <div class="card logs">
+          <h3>Historical logs (last 10)</h3>
+          <table id="logTable">
+            <thead>
+              <tr><th>Time</th><th>Visibility (m)</th><th>Obstacle</th><th>Temp °C</th><th>Hum %</th><th>Traffic</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Impact / CTA -->
+    <div style="margin-top:18px" class="card">
+      <h3>Impact & Claims</h3>
+      <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+        <div style="min-width:220px">
+          <div style="font-size:28px;font-weight:800">80%</div>
+          <div class="impact">cheaper than fixed weather stations (estimate)</div>
+        </div>
+        <div style="min-width:220px">
+          <div style="font-size:28px;font-weight:800">10×</div>
+          <div class="impact">roadside reach per cost unit vs expensive stations</div>
+        </div>
+        <div style="min-width:220px">
+          <div style="font-size:28px;font-weight:800">Target: 50%</div>
+          <div class="impact">reduction in fog accidents with wide deployment</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+/*
+  Real-time dashboard JS:
+  - Configurable WS_URL (WebSocket)
+  - If simulate=true, a demo data generator runs and feeds the same handler.
+  - Expected live JSON packet format:
+    {
+      "visibility_m": 120,
+      "fog_density": "HIGH",
+      "obstacle_detected": true,
+      "temperature_c": 12,
+      "humidity_pct": 95,
+      "traffic_flow": 15,
+      "alerts_active": true,
+      "led_on": true,
+      "buzzer_on": false,
+      "pir_on": true,
+      "ir_count": 12,
+      "message": "VIS:120 SAFE"
+    }
+*/
+
+const WS_URL = "ws://localhost:8000/ws"; // <- change to your backend WebSocket URL
+let simulate = false;
+
+const state = {
+  lastTs: null,
+  logs: [],
+  vis: 800,
+  fogDensity: 'LOW',
+  obstacle: false,
+  temp: 20,
+  hum: 60,
+  traffic: 0,
+  led_on: false,
+  buzzer_on: false,
+  pir_on: false,
+  ir_count: 0,
+  message: ''
+};
+
+/* -------------------------
+   Helper: gauge drawing
+   ------------------------- */
+const gaugeCanvas = document.getElementById('gauge');
+const gaugeCtx = gaugeCanvas.getContext('2d');
+
+function drawGauge(value){
+  // value: visibility in meters (0..1000+). We'll cap at 1000 m for visualization.
+  const w = gaugeCanvas.width;
+  const h = gaugeCanvas.height;
+  gaugeCtx.clearRect(0,0,w,h);
+
+  const cx = w/2;
+  const cy = h*0.95;
+  const radius = Math.min(w*0.38, h*0.95);
+
+  // Map visibility to angle (-120deg to 120deg)
+  const maxVal = 1000;
+  const v = Math.max(0, Math.min(maxVal, value));
+  const frac = v/maxVal;
+  const startAngle = (Math.PI * 1.1);  // left
+  const endAngle = (Math.PI * -0.1);   // right
+  const angle = startAngle + (endAngle - startAngle) * frac;
+
+  // Draw background arc (zones)
+  const zones = [
+    {limit:0.2, color: 'var(--danger)'},
+    {limit:0.5, color: 'var(--warn)'},
+    {limit:1.0, color: 'var(--good)'}
+  ];
+  let prevFrac = 0;
+  for (const z of zones){
+    const zoneStart = startAngle + (endAngle - startAngle) * prevFrac;
+    const zoneEnd = startAngle + (endAngle - startAngle) * z.limit;
+    gaugeCtx.beginPath();
+    gaugeCtx.lineWidth = radius*0.24;
+    gaugeCtx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(z.color).trim() || z.color; // fallback
+    // fallback to color string if variable not found:
+    if (z.color.startsWith('var(')){
+      // convert var(--xxx) to actual color reading
+      const varName = z.color.slice(4,-1).trim();
+      try { gaugeCtx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(varName) || gaugeCtx.strokeStyle; } catch(e){}
+    }
+    gaugeCtx.lineCap = 'round';
+    gaugeCtx.arc(cx, cy, radius, zoneStart, zoneEnd, false);
+    gaugeCtx.stroke();
+    prevFrac = z.limit;
+  }
+
+  // Needle
+  gaugeCtx.beginPath();
+  gaugeCtx.lineWidth = 4;
+  gaugeCtx.strokeStyle = '#ffffff';
+  gaugeCtx.moveTo(cx, cy);
+  const nx = cx + Math.cos(angle) * (radius*0.78);
+  const ny = cy + Math.sin(angle) * (radius*0.78);
+  gaugeCtx.lineTo(nx, ny);
+  gaugeCtx.stroke();
+
+  // Center knob
+  gaugeCtx.beginPath();
+  gaugeCtx.fillStyle = '#dcefff';
+  gaugeCtx.arc(cx, cy, 6, 0, Math.PI*2); gaugeCtx.fill();
+
+  // Value text
+  gaugeCtx.font = '700 20px Inter, sans-serif';
+  gaugeCtx.fillStyle = '#e6eef8';
+  const vText = Math.round(value) + ' m';
+  gaugeCtx.fillText(vText, cx - gaugeCtx.measureText(vText).width/2, cy - radius*0.6);
+}
+
+/* -------------------------
+   Charts init (Chart.js)
+   ------------------------- */
+const tempHumCtx = document.getElementById('tempHumChart').getContext('2d');
+const trafficCtx = document.getElementById('trafficChart').getContext('2d');
+
+const timeLabels = Array.from({length:30}).map((_,i)=>''); // rolling labels for 30 pts
+
+const tempHumChart = new Chart(tempHumCtx, {
+  type: 'line',
+  data: {
+    labels: timeLabels.slice(),
+    datasets:[
+      {label:'Temperature (°C)', data: [], tension:0.3, borderWidth:2, fill:false, pointRadius:2},
+      {label:'Humidity (%)', data: [], tension:0.3, borderWidth:2, fill:false, pointRadius:2}
+    ]
+  },
+  options:{
+    animation:false,
+    responsive:true,
+    plugins:{legend:{display:true, labels:{color:'#dbeafe'}}},
+    scales:{
+      x:{display:false},
+      y:{ticks:{color:'#9fb3d9'}}
+    }
+  }
+});
+
+const trafficChart = new Chart(trafficCtx, {
+  type:'bar',
+  data:{
+    labels: timeLabels.slice(),
+    datasets:[{label:'Vehicles / min', data:[], barPercentage:0.6}]
+  },
+  options:{
+    animation:false,
+    responsive:true,
+    plugins:{legend:{display:false}},
+    scales:{ x:{display:false}, y:{ticks:{color:'#9fb3d9'}} }
+  }
+});
+
+/* -------------------------
+   UI elements
+   ------------------------- */
+const wsStatusEl = document.getElementById('wsStatus');
+const btnConnect = document.getElementById('btnConnect');
+const simulateToggle = document.getElementById('simulateToggle');
+
+const visValueEl = document.getElementById('visValue');
+const fogDensityEl = document.getElementById('fogDensity');
+const gaugeHintEl = document.getElementById('gaugeHint');
+
+const obstacleCard = document.getElementById('obstacleCard');
+const obstacleMain = document.getElementById('obstacleMain');
+const obstacleHint = document.getElementById('obstacleHint');
+const obstacleIcon = document.getElementById('obstacleIcon');
+
+const ledVisual = document.getElementById('ledVisual');
+const ledState = document.getElementById('ledState');
+const buzzerLed = document.getElementById('ledBuzzer');
+const buzzerState = document.getElementById('buzzerState');
+const pirLed = document.getElementById('pirLed');
+const pirState = document.getElementById('pirState');
+const irLed = document.getElementById('irLed');
+const irState = document.getElementById('irState');
+
+const consoleBox = document.getElementById('consoleBox');
+const lastUpdate = document.getElementById('lastUpdate');
+const safetyPill = document.getElementById('safetyPill');
+const zonePill = document.getElementById('zonePill');
+const systemState = document.getElementById('systemState');
+
+const logTableBody = document.querySelector('#logTable tbody');
+
+function updateFlagsFromState(s){
+  // LEDs
+  toggleLed(ledVisual, s.led_on, s.led_on ? 'good' : '');
+  ledState.textContent = s.led_on ? 'ON' : 'OFF';
+  toggleLed(buzzerLed, s.buzzer_on, s.buzzer_on ? 'warn' : '');
+  buzzerState.textContent = s.buzzer_on ? 'ON' : 'OFF';
+  toggleLed(pirLed, s.pir_on, s.pir_on ? 'good' : '');
+  pirState.textContent = s.pir_on ? 'Detected' : 'No motion';
+  toggleLed(irLed, s.ir_count > 0, (s.ir_count>10) ? 'warn' : 'good');
+  irState.textContent = s.ir_count + ' veh/min';
+}
+
+function toggleLed(node, on, style){
+  node.classList.toggle('on', !!on);
+  node.classList.remove('good','warn','danger');
+  if (style) node.classList.add(style);
+}
+
+/* -------------------------
+   Processing incoming packet
+   ------------------------- */
+function handlePacket(packet){
+  // Accept either an object or JSON string
+  let p;
+  try{
+    p = (typeof packet === 'string') ? JSON.parse(packet) : packet;
+  }catch(e){ console.warn('Invalid packet', e); return; }
+
+  // Normalize fields (safe defaults)
+  const now = new Date();
+  state.lastTs = now;
+  state.vis = Number(p.visibility_m ?? state.vis);
+  state.fogDensity = p.fog_density ?? state.fogDensity;
+  state.obstacle = Boolean(p.obstacle_detected ?? p.obstacle ?? false);
+  state.temp = Number(p.temperature_c ?? state.temp);
+  state.hum = Number(p.humidity_pct ?? state.hum);
+  state.traffic = Number(p.traffic_flow ?? state.traffic);
+  state.led_on = !!p.led_on ?? !!p.alerts_active;
+  state.buzzer_on = !!p.buzzer_on;
+  state.pir_on = !!p.pir_on;
+  state.ir_count = Number(p.ir_count ?? state.ir_count);
+  state.message = p.message ?? '';
+
+  // Update UI
+  lastUpdate.textContent = now.toLocaleTimeString();
+  systemState.textContent = (state.vis < 200 || state.obstacle) ? 'ATTENTION' : 'Normal';
+  safetyPill.textContent = `Safety: ${state.vis < 200 ? 'DANGER' : (state.vis < 500 ? 'CAUTION' : 'SAFE')}`;
+  zonePill.textContent = `Zone: ${state.fogDensity ?? '—'}`;
+
+  // Gauge and hints
+  document.getElementById('visValue').textContent = Math.round(state.vis) + ' m';
+  document.getElementById('fogDensity').textContent = 'Density: ' + (state.fogDensity || '—');
+  const action = (state.vis < 200) ? 'Reduce limit, deploy LEDs' : (state.vis < 500) ? 'Caution: slow traffic' : 'No action';
+  document.getElementById('gaugeHint').textContent = 'Action: ' + action;
+  drawGauge(state.vis);
+
+  // Obstacle card
+  if (state.obstacle){
+    obstacleCard.style.background = 'linear-gradient(180deg, rgba(239,68,68,0.06), rgba(239,68,68,0.02))';
+    obstacleMain.textContent = 'Obstacle!';
+    obstacleIcon.textContent = '🚧';
+    obstacleHint.textContent = 'Object detected within 4 m — immediate action recommended';
+    obstacleCard.style.border = '1px solid rgba(239,68,68,0.16)';
+  } else {
+    obstacleCard.style.background = '';
+    obstacleMain.textContent = 'No obstacle';
+    obstacleIcon.textContent = '✅';
+    obstacleHint.textContent = 'No object detected within 4 m';
+    obstacleCard.style.border = '1px solid rgba(255,255,255,0.03)';
+  }
+
+  // Flags
+  updateFlagsFromState(state);
+
+  // Charts update (rolling buffer)
+  appendToChart(tempHumChart, state.temp, state.hum);
+  appendToTrafficChart(state.traffic);
+
+  // Console mirror (simulate 7-seg/LCD text)
+  const consoleLine = `[${now.toLocaleTimeString()}] VIS:${Math.round(state.vis)}m | FOG:${state.fogDensity} | OBST:${state.obstacle ? 'YES' : 'NO'} | T:${state.temp}°C H:${state.hum}% | TRAF:${state.traffic} | MSG:${state.message}`;
+  appendConsole(consoleLine);
+
+  // Logs
+  addLogRow({time: now, vis: state.vis, obs: state.obstacle, temp: state.temp, hum: state.hum, traffic: state.traffic});
+
+  // Safety micro-ux: make the entire body flash faint red for very critical states
+  if (state.vis < 120 || state.obstacle){
+    document.body.style.boxShadow = 'inset 0 0 120px rgba(239,68,68,0.06)';
+  } else {
+    document.body.style.boxShadow = 'none';
+  }
+}
+
+/* -------------------------
+   Charts helpers
+   ------------------------- */
+function appendToChart(chart, tempVal, humVal){
+  const maxPoints = 30;
+  const nowLabel = new Date().toLocaleTimeString();
+  // x labels
+  chart.data.labels.push(nowLabel);
+  chart.data.datasets[0].data.push(tempVal);
+  chart.data.datasets[1].data.push(humVal);
+  if (chart.data.labels.length > maxPoints){
+    chart.data.labels.shift();
+    chart.data.datasets.forEach(ds => ds.data.shift());
+  }
+  chart.update('none');
+  document.getElementById('tempNow').textContent = 'Temp: ' + tempVal + ' °C';
+  document.getElementById('humNow').textContent = 'Humidity: ' + humVal + ' %';
+
+  // quick trend hint
+  const tArr = chart.data.datasets[0].data;
+  const hArr = chart.data.datasets[1].data;
+  if (tArr.length >= 2){
+    const tTrend = tArr[tArr.length-1] - tArr[Math.max(0,tArr.length-3)];
+    const hTrend = hArr[hArr.length-1] - hArr[Math.max(0,hArr.length-3)];
+    const trendHint = (tTrend < -1 && hTrend > 3) ? 'Fog forming likely (temp down, humidity up)' : 'No immediate fog trend';
+    document.getElementById('trendHint').textContent = trendHint;
+  }
+}
+
+function appendToTrafficChart(n){
+  const maxPoints = 30;
+  const nowLabel = new Date().toLocaleTimeString();
+  trafficChart.data.labels.push(nowLabel);
+  trafficChart.data.datasets[0].data.push(n);
+  if (trafficChart.data.labels.length > maxPoints){
+    trafficChart.data.labels.shift();
+    trafficChart.data.datasets[0].data.shift();
+  }
+  trafficChart.update('none');
+  document.getElementById('trafficNow').textContent = 'Current: ' + n;
+  document.getElementById('trafficDensity').textContent = n > 25 ? 'High' : (n > 8 ? 'Moderate' : 'Low');
+}
+
+/* -------------------------
+   Console + logs
+   ------------------------- */
+function appendConsole(text){
+  const el = document.createElement('div');
+  el.textContent = text;
+  consoleBox.appendChild(el);
+  consoleBox.scrollTop = consoleBox.scrollHeight;
+}
+
+function addLogRow({time, vis, obs, temp, hum, traffic}){
+  const row = {time: time.toLocaleTimeString(), vis: Math.round(vis), obs: obs ? 'YES' : 'NO', temp, hum, traffic};
+  state.logs.unshift(row);
+  if (state.logs.length > 10) state.logs.pop();
+  renderLogs();
+}
+
+function renderLogs(){
+  logTableBody.innerHTML = '';
+  for (const r of state.logs){
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.time}</td><td>${r.vis}</td><td>${r.obs}</td><td>${r.temp}</td><td>${r.hum}</td><td>${r.traffic}</td>`;
+    logTableBody.appendChild(tr);
+  }
+}
+
+/* -------------------------
+   WebSocket connection
+   ------------------------- */
+let ws = null;
+let reconnectAttempts = 0;
+let reconnectTimer = null;
+
+function connectWS(){
+  if (ws) { ws.close(); ws = null; }
+  try {
+    ws = new WebSocket(WS_URL);
+  } catch(e){
+    console.warn('WS connect error', e);
+    ws = null;
+    wsStatusEl.textContent = 'WS: failed';
+    return;
+  }
+  wsStatusEl.textContent = 'WS: connecting...';
+  ws.addEventListener('open', () => {
+    wsStatusEl.textContent = 'WS: connected';
+    reconnectAttempts = 0;
+  });
+  ws.addEventListener('message', (ev) => {
+    handlePacket(ev.data);
+  });
+  ws.addEventListener('close', ()=> {
+    wsStatusEl.textContent = 'WS: disconnected';
+    ws = null;
+    if (!simulate) scheduleReconnect();
+  });
+  ws.addEventListener('error', (e)=> {
+    wsStatusEl.textContent = 'WS: error';
+    console.warn('WS error', e);
+  });
+}
+
+function scheduleReconnect(){
+  reconnectAttempts++;
+  const delay = Math.min(30000, 1000 * (1 + reconnectAttempts));
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(()=> connectWS(), delay);
+}
+
+/* -------------------------
+   Demo simulator
+   ------------------------- */
+let simTimer = null;
+function startSim(){
+  if (simTimer) clearInterval(simTimer);
+  simTimer = setInterval(()=> {
+    // Create realistic-ish simulated packet
+    // visibility will slowly vary and drop with humidity increases
+    const rnd = Math.random();
+    // slowly drift vis
+    state.vis += (rnd - 0.45) * 40;
+    state.vis = Math.max(30, Math.min(1200, state.vis));
+    // humidity increases when vis low
+    if (state.vis < 200) state.hum += Math.random()*1.6;
+    else if (Math.random() < 0.3) state.hum -= Math.random()*0.8;
+    state.hum = Math.max(30, Math.min(100, Math.round(state.hum*10)/10));
+    // temperature drifts
+    state.temp += (Math.random()-0.5)*0.6;
+    state.temp = Math.round(state.temp*10)/10;
+    // traffic random
+    state.traffic = Math.max(0, Math.round( (10 + 20*Math.random() + (state.vis<200?10:0)) ));
+    // obstacle random - rare
+    const obstacle = Math.random() < (state.vis < 80 ? 0.06 : 0.01);
+    // led/buzzer logic
+    const led_on = state.vis < 500 || obstacle;
+    const buzzer_on = obstacle;
+    const pir_on = Math.random() < 0.8;
+    const ir_count = Math.max(0, Math.round(state.traffic * (0.8 + Math.random()*0.6)));
+
+    const pkt = {
+      visibility_m: Math.round(state.vis),
+      fog_density: (state.vis<200?'HIGH': state.vis<500?'MEDIUM':'LOW'),
+      obstacle_detected: obstacle,
+      temperature_c: state.temp,
+      humidity_pct: state.hum,
+      traffic_flow: state.traffic,
+      alerts_active: led_on,
+      led_on,
+      buzzer_on,
+      pir_on,
+      ir_count,
+      message: obstacle ? 'OBSTACLE_DETECTED' : (state.vis<200 ? 'LOW_VIS' : 'OK')
+    };
+    handlePacket(pkt);
+  }, 1500);
+}
+
+function stopSim(){
+  if (simTimer) { clearInterval(simTimer); simTimer = null; }
+}
+
+/* -------------------------
+   UI bindings
+   ------------------------- */
+btnConnect.addEventListener('click', ()=> {
+  if (ws) {
+    ws.close();
+    btnConnect.textContent = 'Connect (WebSocket)';
+  } else {
+    connectWS();
+    btnConnect.textContent = 'Disconnect WS';
+  }
+});
+
+simulateToggle.addEventListener('change', (ev)=>{
+  simulate = !!ev.target.checked;
+  if (simulate){
+    wsStatusEl.textContent = 'Simulate: ON';
+    if (ws) { ws.close(); ws = null; }
+    startSim();
+  } else {
+    stopSim();
+    wsStatusEl.textContent = 'Simulate: OFF';
+    // try connect to real WS again
+    connectWS();
+  }
+});
+
+// Initialize minimal UI state
+drawGauge(800);
+tempHumChart.data.datasets[0].borderColor = '#fca5a5'; // temperature line color
+tempHumChart.data.datasets[1].borderColor = '#93c5fd'; // humidity line color
+trafficChart.data.datasets[0].backgroundColor = '#7dd3fc';
+appendConsole('[system] Dashboard ready. Toggle "Simulate Data" for local demo.');
+
+// Auto-start simulation to make the page lively for demos
+simulateToggle.checked = true;
+simulate = true;
+startSim();
+
+// Expose handlePacket for debugging (optional)
+window.__handlePacket = handlePacket;
+</script>
+
+</body>
+</html>
